@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "722841864000",
+    "project_id": "swat-messenger-43577",
+    "storage_bucket": "swat-messenger-43577.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:722841864000:android:0c082ac1650ced48255ca5",
+        "android_client_info": {
+          "package_name": "com.example.swat_messenger"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCxNm7UfCdKIglgDgOZD4pqRlkbLpmcpO8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
