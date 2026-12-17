@@ -1,8 +1,14 @@
 import 'package:flutter/material.dart';
+import 'dart:math';
 
 void main() {
   runApp(const SwatApp());
 }
+
+const olive = Color(0xFF667744);
+const dark = Color(0xFF171D16);
+const gold = Color(0xFFC5A45A);
+const bg = Color(0xFF252D20);
 
 class SwatApp extends StatelessWidget {
   const SwatApp({super.key});
@@ -11,15 +17,90 @@ class SwatApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'SWAT Messenger',
+      title: 'SWAT',
       theme: ThemeData(
-        colorSchemeSeed: Colors.green,
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: dark,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: olive,
+          brightness: Brightness.dark,
+        ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: dark,
+          foregroundColor: gold,
+        ),
         useMaterial3: true,
-        scaffoldBackgroundColor: const Color(0xFFF5F7F5),
       ),
       home: const HomePage(),
     );
   }
+}
+
+class CamoBackground extends StatelessWidget {
+  final Widget child;
+
+  const CamoBackground({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: CustomPaint(
+            painter: CamoPainter(),
+          ),
+        ),
+        Positioned.fill(child: child),
+      ],
+    );
+  }
+}
+
+class CamoPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final random = Random(17);
+
+    final colors = [
+      const Color(0xFF252D20),
+      const Color(0xFF35412A),
+      const Color(0xFF46513A),
+      const Color(0xFF171D16),
+      const Color(0xFF596047),
+    ];
+
+    for (int i = 0; i < 100; i++) {
+      final x = random.nextDouble() * size.width;
+      final y = random.nextDouble() * size.height;
+      final w = 20 + random.nextDouble() * 90;
+      final h = 15 + random.nextDouble() * 65;
+
+      final paint = Paint()
+        ..color = colors[random.nextInt(colors.length)]
+            .withOpacity(0.55);
+
+      final path = Path()
+        ..moveTo(x, y)
+        ..quadraticBezierTo(
+          x + w,
+          y - h,
+          x + w,
+          y + h,
+        )
+        ..quadraticBezierTo(
+          x,
+          y + h * 2,
+          x - w / 2,
+          y + h / 2,
+        )
+        ..close();
+
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(CustomPainter oldDelegate) => false;
 }
 
 class HomePage extends StatefulWidget {
@@ -32,20 +113,49 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   int selectedIndex = 0;
 
-  final titles = [
-    'SWAT Messenger',
-    'SWAT News',
-    'Updates',
-    'Calls',
+  final pages = const [
+    ChatsPage(),
+    NewsPage(),
+    UpdatesPage(),
+    CallsPage(),
   ];
+
+  final titles = [
+    'SWAT',
+    'WORLD INTELLIGENCE',
+    'UPDATES',
+    'CALL CENTER',
+  ];
+
+  void openPage(Widget page) {
+    Navigator.pop(context);
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => page),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: Colors.green.shade700,
-        foregroundColor: Colors.white,
-        title: Text(titles[selectedIndex]),
+        title: Row(
+          children: [
+            const Icon(
+              Icons.shield,
+              color: gold,
+              size: 29,
+            ),
+            const SizedBox(width: 10),
+            Text(
+              titles[selectedIndex],
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                letterSpacing: 2,
+              ),
+            ),
+          ],
+        ),
         actions: [
           IconButton(
             icon: const Icon(Icons.search),
@@ -60,73 +170,97 @@ class _HomePageState extends State<HomePage> {
       ),
 
       drawer: Drawer(
+        backgroundColor: dark,
         child: ListView(
           children: [
             const DrawerHeader(
-              decoration: BoxDecoration(color: Colors.green),
+              decoration: BoxDecoration(
+                color: bg,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  Icon(Icons.forum, size: 45, color: Colors.white),
+                  Icon(
+                    Icons.shield,
+                    color: gold,
+                    size: 55,
+                  ),
                   SizedBox(height: 10),
                   Text(
-                    'SWAT MESSENGER',
+                    'SWAT',
                     style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
+                      fontSize: 28,
                       fontWeight: FontWeight.bold,
+                      color: gold,
+                      letterSpacing: 4,
                     ),
                   ),
+                  Text('TACTICAL COMMUNICATION'),
                 ],
               ),
             ),
-            ListTile(
-              leading: const Icon(Icons.groups),
-              title: const Text('Communities'),
-              onTap: () => openPage(
+
+            drawerItem(
+              Icons.groups,
+              'Communities',
+              () => openPage(
                 const SimplePage(title: 'Communities'),
               ),
             ),
-            ListTile(
-              leading: const Icon(Icons.smart_toy),
-              title: const Text('SWAT AI'),
-              onTap: () => openPage(
+
+            drawerItem(
+              Icons.smart_toy,
+              'SWAT AI',
+              () => openPage(
                 const SimplePage(title: 'SWAT AI'),
               ),
             ),
-            ListTile(
-              leading: const Icon(Icons.settings),
-              title: const Text('Settings'),
-              onTap: () => openPage(
-                const SimplePage(title: 'Settings'),
+
+            drawerItem(
+              Icons.settings,
+              'Settings',
+              () => openPage(
+                const SettingsPage(),
+              ),
+            ),
+
+            drawerItem(
+              Icons.info_outline,
+              'About SWAT',
+              () => openPage(
+                const SimplePage(title: 'About SWAT'),
               ),
             ),
           ],
         ),
       ),
 
-      body: IndexedStack(
-        index: selectedIndex,
-        children: const [
-          ChatsPage(),
-          NewsPage(),
-          UpdatesPage(),
-          CallsPage(),
-        ],
+      body: CamoBackground(
+        child: IndexedStack(
+          index: selectedIndex,
+          children: pages,
+        ),
       ),
 
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: Colors.green.shade700,
+      floatingActionButton: FloatingActionButton(
+        backgroundColor: olive,
         foregroundColor: Colors.white,
         onPressed: () {
-          openPage(const SimplePage(title: 'SWAT AI Assistant'));
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) =>
+                  const SimplePage(title: 'SWAT AI'),
+            ),
+          );
         },
-        icon: const Icon(Icons.smart_toy),
-        label: const Text('SWAT AI'),
+        child: const Icon(Icons.smart_toy),
       ),
 
       bottomNavigationBar: NavigationBar(
+        backgroundColor: dark,
+        indicatorColor: olive,
         selectedIndex: selectedIndex,
         onDestinationSelected: (index) {
           setState(() {
@@ -140,7 +274,7 @@ class _HomePageState extends State<HomePage> {
             label: 'Chats',
           ),
           NavigationDestination(
-            icon: Icon(Icons.newspaper),
+            icon: Icon(Icons.public),
             label: 'News',
           ),
           NavigationDestination(
@@ -155,14 +289,18 @@ class _HomePageState extends State<HomePage> {
       ),
     );
   }
+}
 
-  void openPage(Widget page) {
-    Navigator.pop(context);
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => page),
-    );
-  }
+Widget drawerItem(
+  IconData icon,
+  String title,
+  VoidCallback action,
+) {
+  return ListTile(
+    leading: Icon(icon, color: gold),
+    title: Text(title),
+    onTap: action,
+  );
 }
 
 class ChatsPage extends StatelessWidget {
@@ -170,23 +308,149 @@ class ChatsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.chat, size: 80, color: Colors.green),
-          SizedBox(height: 15),
-          Text(
-            'Welcome to SWAT',
-            style: TextStyle(fontSize: 25, fontWeight: FontWeight.bold),
+    final names = [
+      'SWAT Support',
+      'New Contact',
+      'Friends Group',
+    ];
+
+    final icons = [
+      Icons.support_agent,
+      Icons.person_add,
+      Icons.groups,
+    ];
+
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        const Text(
+          'COMMUNICATION CENTER',
+          style: TextStyle(
+            color: gold,
+            fontWeight: FontWeight.bold,
+            letterSpacing: 2,
           ),
-          SizedBox(height: 10),
-          Text('Connect • Chat • Share'),
-          SizedBox(height: 10),
-          Text('اردو • پښتو • English'),
-          SizedBox(height: 20),
-          Text('No conversations yet'),
-        ],
+        ),
+        const SizedBox(height: 15),
+
+        for (int i = 0; i < names.length; i++)
+          Card(
+            color: const Color(0xFF303A29),
+            child: ListTile(
+              leading: CircleAvatar(
+                backgroundColor: olive,
+                child: Icon(icons[i], color: Colors.white),
+              ),
+              title: Text(names[i]),
+              subtitle: Text(
+                i == 0 ? 'SWAT Communication' :
+                i == 1 ? 'Start a conversation' :
+                'Group communication',
+              ),
+              trailing: const Icon(
+                Icons.arrow_forward_ios,
+                color: gold,
+                size: 16,
+              ),
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ChatScreen(
+                      name: names[i],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class ChatScreen extends StatefulWidget {
+  final String name;
+
+  const ChatScreen({super.key, required this.name});
+
+  @override
+  State<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends State<ChatScreen> {
+  final controller = TextEditingController();
+
+  final messages = <String>[];
+
+  void sendMessage() {
+    if (controller.text.trim().isEmpty) return;
+
+    setState(() {
+      messages.add(controller.text.trim());
+      controller.clear();
+    });
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.name),
+      ),
+      body: CamoBackground(
+        child: Column(
+          children: [
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.all(12),
+                itemCount: messages.length,
+                itemBuilder: (context, index) {
+                  return Align(
+                    alignment: Alignment.centerRight,
+                    child: Card(
+                      color: olive,
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text(messages[index]),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.all(10),
+              color: dark,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: controller,
+                      decoration: const InputDecoration(
+                        hintText: 'Write a message...',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: sendMessage,
+                    icon: const Icon(
+                      Icons.send,
+                      color: gold,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -195,45 +459,51 @@ class ChatsPage extends StatelessWidget {
 class NewsPage extends StatelessWidget {
   const NewsPage({super.key});
 
-  final sources = const [
-    'BBC News',
-    'Al Jazeera',
-    'Reuters',
-    'DW News',
-  ];
-
   @override
   Widget build(BuildContext context) {
+    final sources = [
+      'BBC News',
+      'Al Jazeera',
+      'Reuters',
+      'DW News',
+    ];
+
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(12),
       children: [
         const Text(
-          '🌍 World News',
-          style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold),
+          'GLOBAL NEWS NETWORK',
+          style: TextStyle(
+            color: gold,
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+          ),
         ),
         const SizedBox(height: 15),
+
         for (final source in sources)
           Card(
+            color: bg,
             child: ListTile(
-              leading: const CircleAvatar(
-                backgroundColor: Colors.green,
-                child: Icon(Icons.newspaper, color: Colors.white),
+              leading: const Icon(
+                Icons.public,
+                color: gold,
+                size: 32,
               ),
               title: Text(source),
-              subtitle: const Text('News source'),
-              trailing: const Icon(Icons.arrow_forward_ios),
+              subtitle: const Text('International News'),
+              trailing: const Icon(Icons.arrow_forward),
               onTap: () {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('$source will be connected soon')),
+                  SnackBar(
+                    content: Text(
+                      '$source feed integration is next',
+                    ),
+                  ),
                 );
               },
             ),
           ),
-        const SizedBox(height: 15),
-        const Text(
-          'Latest news will appear here after connecting news feeds.',
-          textAlign: TextAlign.center,
-        ),
       ],
     );
   }
@@ -244,14 +514,37 @@ class UpdatesPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.circle_outlined, size: 75, color: Colors.green),
-          SizedBox(height: 15),
-          Text('SWAT Updates', style: TextStyle(fontSize: 23)),
-          Text('Share your moments with friends'),
+          const Icon(
+            Icons.camera_alt,
+            color: gold,
+            size: 65,
+          ),
+          const SizedBox(height: 15),
+          const Text(
+            'SWAT UPDATES',
+            style: TextStyle(
+              color: gold,
+              fontSize: 24,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const Text('Share your moments'),
+          const SizedBox(height: 20),
+          ElevatedButton.icon(
+            onPressed: () {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Status feature is next'),
+                ),
+              );
+            },
+            icon: const Icon(Icons.add),
+            label: const Text('Create Update'),
+          ),
         ],
       ),
     );
@@ -263,14 +556,83 @@ class CallsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.call, size: 75, color: Colors.green),
-          SizedBox(height: 15),
-          Text('SWAT Calls', style: TextStyle(fontSize: 23)),
-          Text('Audio and video calling will be added'),
+          const Icon(
+            Icons.phone_in_talk,
+            size: 70,
+            color: gold,
+          ),
+          const SizedBox(height: 15),
+          const Text(
+            'SWAT CALL CENTER',
+            style: TextStyle(
+              fontSize: 23,
+              color: gold,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const Text('Audio and video communication'),
+          const SizedBox(height: 20),
+          ElevatedButton.icon(
+            onPressed: () {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Calling service will be connected next',
+                  ),
+                ),
+              );
+            },
+            icon: const Icon(Icons.call),
+            label: const Text('Start Call'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key});
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  bool notifications = true;
+  bool darkMode = true;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(
+        children: [
+          SwitchListTile(
+            secondary: const Icon(Icons.notifications),
+            title: const Text('Notifications'),
+            value: notifications,
+            onChanged: (value) {
+              setState(() => notifications = value);
+            },
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.dark_mode),
+            title: const Text('Dark Mode'),
+            value: darkMode,
+            onChanged: (value) {
+              setState(() => darkMode = value);
+            },
+          ),
+          const ListTile(
+            leading: Icon(Icons.language),
+            title: Text('Language'),
+            subtitle: Text('Urdu • Pashto • English'),
+          ),
         ],
       ),
     );
@@ -285,16 +647,30 @@ class SimplePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text(title),
-        backgroundColor: Colors.green,
-        foregroundColor: Colors.white,
-      ),
-      body: Center(
-        child: Text(
-          '$title\nComing Soon',
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 23),
+      appBar: AppBar(title: Text(title)),
+      body: CamoBackground(
+        child: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(
+                Icons.shield,
+                size: 75,
+                color: gold,
+              ),
+              const SizedBox(height: 15),
+              Text(
+                title.toUpperCase(),
+                style: const TextStyle(
+                  fontSize: 25,
+                  color: gold,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Text('SWAT TACTICAL NETWORK'),
+            ],
+          ),
         ),
       ),
     );
@@ -325,13 +701,17 @@ class SwatSearch extends SearchDelegate<String> {
 
   @override
   Widget buildResults(BuildContext context) {
-    return Center(child: Text('Search: $query'));
+    return Center(
+      child: Text('Search results: $query'),
+    );
   }
 
   @override
   Widget buildSuggestions(BuildContext context) {
     return const Center(
-      child: Text('Search people, news and chats'),
+      child: Text(
+        'Search people, chats and news',
+      ),
     );
   }
 }
