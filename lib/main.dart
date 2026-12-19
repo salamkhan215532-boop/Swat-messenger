@@ -143,6 +143,7 @@ class ErrorPage extends StatelessWidget {
     );
   }
 }
+
 class AuthPage extends StatefulWidget {
   const AuthPage({super.key});
 
@@ -156,6 +157,43 @@ class _AuthPageState extends State<AuthPage> {
 
   bool isLogin = true;
   bool loading = false;
+
+  Future<void> resetPassword() async {
+    final email = emailController.text.trim();
+
+    if (email.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('پہلے اپنی ای میل درج کریں'),
+        ),
+      );
+      return;
+    }
+
+    setState(() => loading = true);
+
+    try {
+      await auth.sendPasswordResetEmail(email: email);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'پاس ورڈ بحال کرنے کا لنک آپ کی ای میل پر بھیج دیا گیا ہے',
+            ),
+          ),
+        );
+      }
+    } on FirebaseAuthException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message ?? 'خرابی پیش آگئی')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
 
   Future<void> submit() async {
     final email = emailController.text.trim();
@@ -242,6 +280,14 @@ class _AuthPageState extends State<AuthPage> {
                     prefixIcon: Icon(Icons.lock),
                   ),
                 ),
+                if (isLogin)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: loading ? null : resetPassword,
+                      child: const Text('پاس ورڈ بھول گئے؟'),
+                    ),
+                  ),
                 const SizedBox(height: 25),
                 SizedBox(
                   width: double.infinity,
@@ -270,7 +316,6 @@ class _AuthPageState extends State<AuthPage> {
     );
   }
 }
-
 class UsernameSetupPage extends StatefulWidget {
   const UsernameSetupPage({super.key});
 
@@ -279,61 +324,62 @@ class UsernameSetupPage extends StatefulWidget {
 }
 
 class _UsernameSetupPageState extends State<UsernameSetupPage> {
-  final controller = TextEditingController();
+  final usernameController = TextEditingController();
   bool loading = false;
+  String error = '';
 
   Future<void> saveUsername() async {
-    String username = controller.text.trim().toLowerCase();
+    final username = usernameController.text.trim().toLowerCase();
 
-    if (username.startsWith('@')) {
-      username = username.substring(1);
-    }
-
-    if (!RegExp(r'^[a-z0-9_]{3,20}$').hasMatch(username)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('یوزرنیم 3 سے 20 حروف کا ہو، صرف انگریزی حروف، نمبر یا _ استعمال کریں'),
-        ),
-      );
+    if (username.length < 3) {
+      setState(() => error = 'یوزرنیم کم از کم 3 حروف کا ہونا چاہیے۔');
       return;
     }
 
-    setState(() => loading = true);
+    if (!RegExp(r'^[a-z0-9_]+$').hasMatch(username)) {
+      setState(() => error = 'صرف انگریزی حروف، نمبر اور _ استعمال کریں۔');
+      return;
+    }
+
+    setState(() {
+      loading = true;
+      error = '';
+    });
 
     try {
-      final user = auth.currentUser!;
+      final uid = auth.currentUser!.uid;
       final usernameRef = db.collection('usernames').doc(username);
-      final profileRef = db.collection('users').doc(user.uid);
+      final userRef = db.collection('users').doc(uid);
 
       await db.runTransaction((transaction) async {
-        final existing = await transaction.get(usernameRef);
+        final usernameDoc = await transaction.get(usernameRef);
 
-        if (existing.exists) {
-          throw Exception('یہ یوزرنیم پہلے سے استعمال ہو رہا ہے');
+        if (usernameDoc.exists) {
+          throw Exception('یہ یوزرنیم پہلے سے موجود ہے۔');
         }
 
         transaction.set(usernameRef, {
-          'uid': user.uid,
+          'uid': uid,
           'username': username,
-          'usernameLower': username,
-        });
-
-        transaction.set(profileRef, {
-          'uid': user.uid,
-          'username': username,
-          'usernameLower': username,
           'createdAt': FieldValue.serverTimestamp(),
         });
+
+        transaction.set(userRef, {
+          'uid': uid,
+          'username': username,
+          'email': auth.currentUser!.email,
+          'createdAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
       });
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
-        );
-      }
+      setState(() {
+        error = e.toString().replaceAll('Exception: ', '');
+      });
     }
 
-    if (mounted) setState(() => loading = false);
+    if (mounted) {
+      setState(() => loading = false);
+    }
   }
 
   @override
@@ -346,36 +392,29 @@ class _UsernameSetupPageState extends State<UsernameSetupPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.person_pin, size: 65, color: gold),
+                const Icon(Icons.person_add_alt_1, size: 60, color: gold),
                 const SizedBox(height: 20),
                 const Text(
                   'اپنا یوزرنیم بنائیں',
-                  style: TextStyle(fontSize: 23, color: white),
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 20),
+                TextField(
+                  controller: usernameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Username',
+                    hintText: 'مثلاً swat_user',
+                  ),
                 ),
                 const SizedBox(height: 12),
-                const Text(
-                  'دوسرے لوگ آپ کو اسی نام سے تلاش کریں گے۔',
-                  style: TextStyle(color: muted),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 25),
-                TextField(
-                  controller: controller,
-                  decoration: const InputDecoration(
-                    labelText: 'مثلاً saghi_shinwari',
-                    prefixText: '@',
-                    prefixIcon: Icon(Icons.alternate_email),
-                  ),
-                ),
-                const SizedBox(height: 22),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: loading ? null : saveUsername,
-                    child: loading
-                        ? const CircularProgressIndicator()
-                        : const Text('محفوظ کریں'),
-                  ),
+                if (error.isNotEmpty)
+                  Text(error, style: const TextStyle(color: Colors.red)),
+                const SizedBox(height: 16),
+                ElevatedButton(
+                  onPressed: loading ? null : saveUsername,
+                  child: loading
+                      ? const CircularProgressIndicator()
+                      : const Text('محفوظ کریں'),
                 ),
               ],
             ),
@@ -393,11 +432,10 @@ class CamoBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(
-      painter: CamoPainter(),
-      child: SizedBox(
-        width: double.infinity,
-        height: double.infinity,
+    return Container(
+      decoration: const BoxDecoration(color: dark),
+      child: CustomPaint(
+        painter: CamoPainter(),
         child: child,
       ),
     );
@@ -407,28 +445,21 @@ class CamoBackground extends StatelessWidget {
 class CamoPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint();
+    final paint = Paint()
+      ..color = const Color(0xFF252D20).withOpacity(0.55)
+      ..style = PaintingStyle.fill;
 
-    final colors = [
-      const Color(0xFF202820),
-      const Color(0xFF293126),
-      const Color(0xFF171D18),
-      const Color(0xFF343A2A),
-    ];
+    for (double y = 0; y < size.height; y += 90) {
+      for (double x = 0; x < size.width; x += 110) {
+        final path = Path()
+          ..moveTo(x, y + 10)
+          ..quadraticBezierTo(x + 35, y - 15, x + 65, y + 20)
+          ..quadraticBezierTo(x + 95, y + 55, x + 45, y + 65)
+          ..quadraticBezierTo(x + 5, y + 55, x, y + 10)
+          ..close();
 
-    for (int i = 0; i < 45; i++) {
-      paint.color = colors[i % colors.length];
-      final x = (i * 83.0) % size.width;
-      final y = (i * 127.0) % size.height;
-
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: Offset(x, y),
-          width: 65 + (i % 4) * 15,
-          height: 35 + (i % 3) * 12,
-        ),
-        paint,
-      );
+        canvas.drawPath(path, paint);
+      }
     }
   }
 
@@ -436,9 +467,7 @@ class CamoPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 class HomePage extends StatefulWidget {
-  final String username;
-
-  const HomePage({super.key, required this.username});
+  const HomePage({super.key});
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -447,33 +476,32 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   int selectedIndex = 0;
 
-  final titles = ['Chats', 'News', 'Updates', 'Calls'];
+  final pages = const [
+    ChatsPage(),
+    NewsPage(),
+    UpdatesPage(),
+    CallsPage(),
+  ];
+
+  final titles = const [
+    'SWAT',
+    'خبریں',
+    'اپ ڈیٹس',
+    'کالز',
+  ];
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      const ChatsPage(),
-      const NewsPage(),
-      const UpdatesPage(),
-      const CallsPage(),
-    ];
-
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          'SWAT • ${titles[selectedIndex]}',
-          style: const TextStyle(
-            color: gold,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+        title: Text(titles[selectedIndex]),
         actions: [
           IconButton(
-            icon: const Icon(Icons.search, color: gold),
+            icon: const Icon(Icons.search),
             onPressed: () {
-              showSearch(
-                context: context,
-                delegate: SwatSearch(),
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const SwatSearch()),
               );
             },
           ),
@@ -483,65 +511,37 @@ class _HomePageState extends State<HomePage> {
         backgroundColor: panel,
         child: ListView(
           children: [
-            DrawerHeader(
-              decoration: const BoxDecoration(color: dark),
+            const DrawerHeader(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.shield, size: 48, color: gold),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'SWAT',
-                    style: TextStyle(
-                      color: gold,
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+                  Icon(Icons.shield, color: gold, size: 48),
+                  SizedBox(height: 12),
                   Text(
-                    '@${widget.username}',
-                    style: const TextStyle(color: muted),
+                    'SWAT',
+                    style: TextStyle(fontSize: 25, fontWeight: FontWeight.bold),
                   ),
+                  Text('Secure Communication'),
                 ],
               ),
             ),
-            drawerItem(Icons.people, 'Communities', () {
+            drawerItem(Icons.person, 'پروفائل', () {
               Navigator.pop(context);
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => const SimplePage(title: 'Communities'),
+                  builder: (_) => const SimplePage(title: 'پروفائل'),
                 ),
               );
             }),
-            drawerItem(Icons.smart_toy, 'SWAT AI', () {
+            drawerItem(Icons.settings, 'سیٹنگز', () {
               Navigator.pop(context);
               Navigator.push(
                 context,
-                MaterialPageRoute(
-                  builder: (_) => const SimplePage(title: 'SWAT AI'),
-                ),
+                MaterialPageRoute(builder: (_) => const SettingsPage()),
               );
             }),
-            drawerItem(Icons.settings, 'Settings', () {
-              Navigator.pop(context);
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const SettingsPage(),
-                ),
-              );
-            }),
-            drawerItem(Icons.info, 'About SWAT', () {
-              Navigator.pop(context);
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const SimplePage(title: 'About SWAT'),
-                ),
-              );
-            }),
-            drawerItem(Icons.logout, 'Logout', () async {
+            drawerItem(Icons.logout, 'لاگ آؤٹ', () async {
               Navigator.pop(context);
               await auth.signOut();
             }),
@@ -550,28 +550,26 @@ class _HomePageState extends State<HomePage> {
       ),
       body: pages[selectedIndex],
       bottomNavigationBar: NavigationBar(
-        backgroundColor: panel,
         selectedIndex: selectedIndex,
-        indicatorColor: gold.withValues(alpha: 0.2),
         onDestinationSelected: (index) {
           setState(() => selectedIndex = index);
         },
         destinations: const [
           NavigationDestination(
-            icon: Icon(Icons.chat_bubble_outline),
-            label: 'Chats',
+            icon: Icon(Icons.chat),
+            label: 'چیٹ',
           ),
           NavigationDestination(
             icon: Icon(Icons.newspaper),
-            label: 'News',
+            label: 'خبریں',
           ),
           NavigationDestination(
             icon: Icon(Icons.update),
-            label: 'Updates',
+            label: 'اپ ڈیٹس',
           ),
           NavigationDestination(
             icon: Icon(Icons.call),
-            label: 'Calls',
+            label: 'کالز',
           ),
         ],
       ),
@@ -579,14 +577,10 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-Widget drawerItem(
-  IconData icon,
-  String title,
-  VoidCallback onTap,
-) {
+Widget drawerItem(IconData icon, String title, VoidCallback onTap) {
   return ListTile(
     leading: Icon(icon, color: gold),
-    title: Text(title, style: const TextStyle(color: white)),
+    title: Text(title),
     onTap: onTap,
   );
 }
@@ -594,130 +588,74 @@ Widget drawerItem(
 class ChatsPage extends StatelessWidget {
   const ChatsPage({super.key});
 
-  Future<void> openChat(
-    BuildContext context,
-    String peerUid,
-  ) async {
-    try {
-      final chatId = await createOrGetChat(peerUid);
-
-      if (!context.mounted) return;
-
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ChatScreen(
-            chatId: chatId,
-            peerName: 'SWAT Contact',
-          ),
-        ),
-      );
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString())),
-        );
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final uid = auth.currentUser!.uid;
+    final uid = auth.currentUser?.uid;
+
+    if (uid == null) {
+      return const Center(child: Text('لاگ اِن ضروری ہے'));
+    }
 
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: db
           .collection('chats')
-          .where('participants', arrayContains: uid)
+          .where('members', arrayContains: uid)
+          .orderBy('lastMessageAt', descending: true)
           .snapshots(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return Center(
-            child: Text(
-              snapshot.error.toString(),
-              style: const TextStyle(color: white),
-            ),
-          );
+          return const Center(child: Text('چیٹس لوڈ نہیں ہو سکیں'));
         }
 
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(
-            child: CircularProgressIndicator(color: gold),
-          );
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
         }
 
-        final chats = snapshot.data?.docs ?? [];
+        final chats = snapshot.data!.docs;
 
         if (chats.isEmpty) {
           return const Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.chat_bubble_outline, size: 65, color: gold),
-                SizedBox(height: 15),
-                Text(
-                  'ابھی کوئی چیٹ موجود نہیں',
-                  style: TextStyle(color: muted, fontSize: 17),
-                ),
-                SizedBox(height: 8),
-                Text(
-                  'نیا رابطہ تلاش کرنے کے لیے اوپر سرچ دبائیں۔',
-                  style: TextStyle(color: muted),
-                ),
-              ],
-            ),
+            child: Text('ابھی کوئی چیٹ موجود نہیں۔'),
           );
         }
 
         return ListView.builder(
           itemCount: chats.length,
           itemBuilder: (context, index) {
-            final data = chats[index].data();
-            final participants =
-                List<String>.from(data['participants'] ?? []);
-
-            final peerUid = participants.firstWhere(
+            final chat = chats[index].data();
+            final members = List<String>.from(chat['members'] ?? []);
+            final otherUid = members.firstWhere(
               (id) => id != uid,
               orElse: () => '',
             );
 
-            if (peerUid.isEmpty) {
-              return const SizedBox.shrink();
-            }
+            return FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              future: db.collection('users').doc(otherUid).get(),
+              builder: (context, userSnapshot) {
+                final user = userSnapshot.data?.data();
+                final username = user?['username'] ?? 'User';
 
-            final lastMessage =
-                data['lastMessage']?.toString() ?? 'پیغام بھیجیں';
-
-            return Card(
-              margin: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 5,
-              ),
-              child: ListTile(
-                leading: const CircleAvatar(
-                  backgroundColor: dark,
-                  child: Icon(Icons.person, color: gold),
-                ),
-                title: const Text(
-                  'SWAT Contact',
-                  style: TextStyle(
-                    color: white,
-                    fontWeight: FontWeight.bold,
+                return ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: gold,
+                    child: Icon(Icons.person, color: dark),
                   ),
-                ),
-                subtitle: Text(
-                  lastMessage,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: muted),
-                ),
-                trailing: const Icon(
-                  Icons.arrow_forward_ios,
-                  color: gold,
-                  size: 16,
-                ),
-                onTap: () => openChat(context, peerUid),
-              ),
+                  title: Text(username),
+                  subtitle: Text(chat['lastMessage'] ?? ''),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ChatScreen(
+                          chatId: chats[index].id,
+                          otherUid: otherUid,
+                          otherUsername: username,
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
             );
           },
         );
@@ -727,28 +665,22 @@ class ChatsPage extends StatelessWidget {
 }
 
 String makeChatId(String uid1, String uid2) {
-  final participants = [uid1, uid2]..sort();
-  return '${participants[0]}_${participants[1]}';
+  final ids = [uid1, uid2]..sort();
+  return '${ids[0]}_${ids[1]}';
 }
 
-Future<String> createOrGetChat(String peerUid) async {
-  final currentUid = auth.currentUser!.uid;
+Future<String> createOrGetChat(String otherUid) async {
+  final uid = auth.currentUser!.uid;
+  final chatId = makeChatId(uid, otherUid);
+  final ref = db.collection('chats').doc(chatId);
+  final doc = await ref.get();
 
-  if (currentUid == peerUid) {
-    throw Exception('آپ اپنا یوزرنیم استعمال نہیں کر سکتے');
-  }
-
-  final chatId = makeChatId(currentUid, peerUid);
-  final chatRef = db.collection('chats').doc(chatId);
-
-  final existing = await chatRef.get();
-
-  if (!existing.exists) {
-    await chatRef.set({
-      'participants': [currentUid, peerUid],
-      'createdAt': FieldValue.serverTimestamp(),
+  if (!doc.exists) {
+    await ref.set({
+      'members': [uid, otherUid],
       'lastMessage': '',
       'lastMessageAt': FieldValue.serverTimestamp(),
+      'createdAt': FieldValue.serverTimestamp(),
     });
   }
 
@@ -756,12 +688,14 @@ Future<String> createOrGetChat(String peerUid) async {
 }
 class ChatScreen extends StatefulWidget {
   final String chatId;
-  final String peerName;
+  final String otherUid;
+  final String otherUsername;
 
   const ChatScreen({
     super.key,
     required this.chatId,
-    required this.peerName,
+    required this.otherUid,
+    required this.otherUsername,
   });
 
   @override
@@ -769,12 +703,11 @@ class ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> {
-  final controller = TextEditingController();
+  final messageController = TextEditingController();
   bool sending = false;
 
   Future<void> sendMessage() async {
-    final text = controller.text.trim();
-
+    final text = messageController.text.trim();
     if (text.isEmpty || sending) return;
 
     setState(() => sending = true);
@@ -782,27 +715,23 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final uid = auth.currentUser!.uid;
       final chatRef = db.collection('chats').doc(widget.chatId);
-      final messageRef = chatRef.collection('messages').doc();
 
-      final batch = db.batch();
-
-      batch.set(messageRef, {
-        'text': text,
+      await chatRef.collection('messages').add({
         'senderId': uid,
+        'text': text,
         'createdAt': FieldValue.serverTimestamp(),
       });
 
-      batch.update(chatRef, {
+      await chatRef.update({
         'lastMessage': text,
         'lastMessageAt': FieldValue.serverTimestamp(),
       });
 
-      await batch.commit();
-      controller.clear();
+      messageController.clear();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString())),
+          SnackBar(content: Text('پیغام نہیں بھیجا جاسکا: $e')),
         );
       }
     }
@@ -815,17 +744,11 @@ class _ChatScreenState extends State<ChatScreen> {
     final uid = auth.currentUser!.uid;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.peerName,
-          style: const TextStyle(color: gold),
-        ),
-      ),
+      appBar: AppBar(title: Text(widget.otherUsername)),
       body: Column(
         children: [
           Expanded(
-            child: StreamBuilder<
-                QuerySnapshot<Map<String, dynamic>>>(
+            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: db
                   .collection('chats')
                   .doc(widget.chatId)
@@ -834,62 +757,35 @@ class _ChatScreenState extends State<ChatScreen> {
                   .snapshots(),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return Center(
-                    child: Text(
-                      snapshot.error.toString(),
-                      style: const TextStyle(color: white),
-                    ),
-                  );
+                  return const Center(child: Text('پیغامات لوڈ نہیں ہوئے'));
                 }
 
-                if (snapshot.connectionState ==
-                    ConnectionState.waiting) {
-                  return const Center(
-                    child: CircularProgressIndicator(color: gold),
-                  );
+                if (!snapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator());
                 }
 
-                final messages = snapshot.data?.docs ?? [];
-
-                if (messages.isEmpty) {
-                  return const Center(
-                    child: Text(
-                      'گفت چیت شروع کریں',
-                      style: TextStyle(color: muted),
-                    ),
-                  );
-                }
+                final messages = snapshot.data!.docs;
 
                 return ListView.builder(
                   padding: const EdgeInsets.all(12),
                   itemCount: messages.length,
                   itemBuilder: (context, index) {
-                    final message = messages[index].data();
-                    final mine = message['senderId'] == uid;
+                    final data = messages[index].data();
+                    final mine = data['senderId'] == uid;
 
                     return Align(
                       alignment: mine
                           ? Alignment.centerRight
                           : Alignment.centerLeft,
                       child: Container(
-                        constraints: BoxConstraints(
-                          maxWidth:
-                              MediaQuery.of(context).size.width * 0.78,
-                        ),
                         margin: const EdgeInsets.symmetric(vertical: 5),
                         padding: const EdgeInsets.all(12),
+                        constraints: const BoxConstraints(maxWidth: 280),
                         decoration: BoxDecoration(
-                          color: mine ? const Color(0xFF455334) : panel,
+                          color: mine ? const Color(0xFF465B35) : panel,
                           borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: border),
                         ),
-                        child: Text(
-                          message['text']?.toString() ?? '',
-                          style: const TextStyle(
-                            color: white,
-                            fontSize: 16,
-                          ),
-                        ),
+                        child: Text(data['text'] ?? ''),
                       ),
                     );
                   },
@@ -897,28 +793,25 @@ class _ChatScreenState extends State<ChatScreen> {
               },
             ),
           ),
-          Container(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
-            color: panel,
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: controller,
-                    minLines: 1,
-                    maxLines: 4,
-                    decoration: const InputDecoration(
-                      hintText: 'پیغام لکھیں...',
-                      border: OutlineInputBorder(),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: messageController,
+                      decoration: const InputDecoration(
+                        hintText: 'پیغام لکھیں...',
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                IconButton(
-                  onPressed: sending ? null : sendMessage,
-                  icon: const Icon(Icons.send, color: gold),
-                ),
-              ],
+                  IconButton(
+                    onPressed: sending ? null : sendMessage,
+                    icon: const Icon(Icons.send, color: gold),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -927,129 +820,112 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 }
 
-class SwatSearch extends SearchDelegate<String> {
-  @override
-  String get searchFieldLabel => 'یوزرنیم تلاش کریں';
+class SwatSearch extends StatefulWidget {
+  const SwatSearch({super.key});
 
   @override
-  List<Widget>? buildActions(BuildContext context) {
-    return [
-      IconButton(
-        icon: const Icon(Icons.clear),
-        onPressed: () => query = '',
-      ),
-    ];
-  }
+  State<SwatSearch> createState() => _SwatSearchState();
+}
 
-  @override
-  Widget? buildLeading(BuildContext context) {
-    return IconButton(
-      icon: const Icon(Icons.arrow_back),
-      onPressed: () => close(context, ''),
-    );
-  }
+class _SwatSearchState extends State<SwatSearch> {
+  final controller = TextEditingController();
+  bool loading = false;
+  String error = '';
+  List<Map<String, dynamic>> results = [];
 
-  @override
-  Widget buildResults(BuildContext context) {
-    return FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      future: findUsername(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(
-            child: CircularProgressIndicator(color: gold),
-          );
+  Future<void> searchUsers() async {
+    final username = controller.text.trim().toLowerCase();
+
+    if (username.isEmpty) return;
+
+    setState(() {
+      loading = true;
+      error = '';
+      results = [];
+    });
+
+    try {
+      final result = await db.collection('usernames').doc(username).get();
+
+      if (result.exists) {
+        final data = result.data()!;
+        final uid = data['uid'];
+
+        if (uid != auth.currentUser!.uid) {
+          final userDoc = await db.collection('users').doc(uid).get();
+
+          if (userDoc.exists) {
+            results.add(userDoc.data()!);
+          }
         }
-
-        if (snapshot.hasError) {
-          return const Center(
-            child: Text(
-              'تلاش میں خرابی پیش آئی',
-              style: TextStyle(color: white),
-            ),
-          );
-        }
-
-        if (!snapshot.hasData || !snapshot.data!.exists) {
-          return const Center(
-            child: Text(
-              'یہ یوزرنیم موجود نہیں',
-              style: TextStyle(color: muted),
-            ),
-          );
-        }
-
-        final data = snapshot.data!.data()!;
-        final peerUid = data['uid'] as String;
-        final username = data['username'] as String;
-
-        if (peerUid == auth.currentUser!.uid) {
-          return const Center(
-            child: Text(
-              'یہ آپ کا اپنا یوزرنیم ہے',
-              style: TextStyle(color: muted),
-            ),
-          );
-        }
-
-        return ListTile(
-          leading: const CircleAvatar(
-            backgroundColor: dark,
-            child: Icon(Icons.person, color: gold),
-          ),
-          title: Text(
-            '@$username',
-            style: const TextStyle(color: white),
-          ),
-          subtitle: const Text(
-            'چیٹ شروع کرنے کے لیے دبائیں',
-            style: TextStyle(color: muted),
-          ),
-          onTap: () async {
-            final navigator = Navigator.of(context);
-
-            try {
-              final chatId = await createOrGetChat(peerUid);
-
-              if (!context.mounted) return;
-
-              close(context, '');
-              navigator.push(
-                MaterialPageRoute(
-                  builder: (_) => ChatScreen(
-                    chatId: chatId,
-                    peerName: '@$username',
-                  ),
-                ),
-              );
-            } catch (e) {
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(e.toString())),
-                );
-              }
-            }
-          },
-        );
-      },
-    );
-  }
-
-  Future<DocumentSnapshot<Map<String, dynamic>>> findUsername() {
-    String username = query.trim().toLowerCase();
-
-    if (username.startsWith('@')) {
-      username = username.substring(1);
+      } else {
+        error = 'یہ یوزرنیم نہیں ملا۔';
+      }
+    } catch (e) {
+      error = 'تلاش میں مسئلہ پیش آیا۔';
     }
 
-    return db.collection('usernames').doc(username).get();
+    if (mounted) setState(() => loading = false);
   }
 
   @override
-  Widget buildSuggestions(BuildContext context) {
-    return const Center(
-      child: Text(
-        'مکمل یوزرنیم لکھ کر تلاش کریں',
-        style: TextStyle(color: muted),
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('صارف تلاش کریں')),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            TextField(
+              controller: controller,
+              decoration: InputDecoration(
+                hintText: 'یوزرنیم لکھیں',
+                suffixIcon: IconButton(
+                  icon: const Icon(Icons.search),
+                  onPressed: searchUsers,
+                ),
+              ),
+              onSubmitted: (_) => searchUsers(),
+            ),
+            const SizedBox(height: 15),
+            if (loading) const CircularProgressIndicator(),
+            if (error.isNotEmpty) Text(error),
+            Expanded(
+              child: ListView.builder(
+                itemCount: results.length,
+                itemBuilder: (context, index) {
+                  final user = results[index];
+                  final username = user['username'] ?? 'User';
+                  final otherUid = user['uid'];
+
+                  return ListTile(
+                    leading: const CircleAvatar(
+                      child: Icon(Icons.person),
+                    ),
+                    title: Text(username),
+                    trailing: const Icon(Icons.chat),
+                    onTap: () async {
+                      final chatId = await createOrGetChat(otherUid);
+
+                      if (!context.mounted) return;
+
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ChatScreen(
+                            chatId: chatId,
+                            otherUid: otherUid,
+                            otherUsername: username,
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1060,7 +936,7 @@ class NewsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const SimplePage(title: 'News');
+    return const SimplePage(title: 'خبریں');
   }
 }
 
@@ -1069,7 +945,7 @@ class UpdatesPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const SimplePage(title: 'Updates');
+    return const SimplePage(title: 'اپ ڈیٹس');
   }
 }
 
@@ -1078,7 +954,7 @@ class CallsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const SimplePage(title: 'Calls');
+    return const SimplePage(title: 'کالز');
   }
 }
 
@@ -1087,7 +963,7 @@ class SettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const SimplePage(title: 'Settings');
+    return const SimplePage(title: 'سیٹنگز');
   }
 }
 
@@ -1099,16 +975,11 @@ class SimplePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text(title, style: const TextStyle(color: gold)),
-      ),
+      appBar: AppBar(title: Text(title)),
       body: Center(
         child: Text(
           title,
-          style: const TextStyle(
-            color: white,
-            fontSize: 24,
-          ),
+          style: const TextStyle(fontSize: 24, color: gold),
         ),
       ),
     );
