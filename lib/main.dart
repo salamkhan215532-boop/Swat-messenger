@@ -467,7 +467,12 @@ class CamoPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  final String username;
+
+const HomePage({
+  super.key,
+  this.username = '',
+});
 
   @override
   State<HomePage> createState() => _HomePageState();
