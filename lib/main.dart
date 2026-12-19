@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'dart:math';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
-void main() {
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
   runApp(const SwatApp());
 }
 
@@ -40,9 +44,356 @@ class SwatApp extends StatelessWidget {
         ),
         useMaterial3: true,
       ),
-      home: const HomePage(),
+      home: const AuthGate(),
     );
   }
+}
+
+// AUTHENTICATION GATE
+
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.authStateChanges(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            backgroundColor: dark,
+            body: Center(
+              child: CircularProgressIndicator(color: gold),
+            ),
+          );
+        }
+
+        if (snapshot.hasData) {
+          return const HomePage();
+        }
+
+        return const AuthPage();
+      },
+    );
+  }
+}
+
+// LOGIN AND SIGN UP PAGE
+
+class AuthPage extends StatefulWidget {
+  const AuthPage({super.key});
+
+  @override
+  State<AuthPage> createState() => _AuthPageState();
+}
+
+class _AuthPageState extends State<AuthPage> {
+  final emailController = TextEditingController();
+  final passwordController = TextEditingController();
+  final confirmController = TextEditingController();
+
+  bool isLogin = true;
+  bool loading = false;
+  bool obscurePassword = true;
+
+  Future<void> submit() async {
+    final email = emailController.text.trim();
+    final password = passwordController.text.trim();
+
+    if (email.isEmpty || password.isEmpty) {
+      showMessage('Please enter email and password');
+      return;
+    }
+
+    if (!isLogin &&
+        password != confirmController.text.trim()) {
+      showMessage('Passwords do not match');
+      return;
+    }
+
+    if (!isLogin && password.length < 6) {
+      showMessage('Password must be at least 6 characters');
+      return;
+    }
+
+    setState(() {
+      loading = true;
+    });
+
+    try {
+      if (isLogin) {
+        await FirebaseAuth.instance.signInWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
+      } else {
+        await FirebaseAuth.instance.createUserWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
+      }
+    } on FirebaseAuthException catch (e) {
+      String message = 'Authentication failed';
+
+      switch (e.code) {
+        case 'user-not-found':
+          message = 'No account found with this email';
+          break;
+        case 'wrong-password':
+        case 'invalid-credential':
+          message = 'Email or password is incorrect';
+          break;
+        case 'email-already-in-use':
+          message = 'This email is already registered';
+          break;
+        case 'invalid-email':
+          message = 'Please enter a valid email';
+          break;
+        case 'weak-password':
+          message = 'Please choose a stronger password';
+          break;
+        case 'network-request-failed':
+          message = 'Check your internet connection';
+          break;
+        default:
+          message = e.message ?? 'Something went wrong';
+      }
+
+      showMessage(message);
+    } catch (e) {
+      showMessage('Error: $e');
+    }
+
+    if (mounted) {
+      setState(() {
+        loading = false;
+      });
+    }
+  }
+
+  void showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: panel,
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    emailController.dispose();
+    passwordController.dispose();
+    confirmController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: dark,
+      body: CamoBackground(
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                children: [
+                  Container(
+                    height: 95,
+                    width: 95,
+                    decoration: BoxDecoration(
+                      color: gold,
+                      borderRadius: BorderRadius.circular(27),
+                    ),
+                    child: const Icon(
+                      Icons.shield,
+                      color: dark,
+                      size: 65,
+                    ),
+                  ),
+
+                  const SizedBox(height: 20),
+
+                  const Text(
+                    'SWAT',
+                    style: TextStyle(
+                      color: gold,
+                      fontSize: 38,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 7,
+                    ),
+                  ),
+
+                  const Text(
+                    'TACTICAL COMMUNICATION NETWORK',
+                    style: TextStyle(
+                      color: muted,
+                      fontSize: 10,
+                      letterSpacing: 2,
+                    ),
+                  ),
+
+                  const SizedBox(height: 35),
+
+                  Container(
+                    padding: const EdgeInsets.all(22),
+                    decoration: BoxDecoration(
+                      color: panel,
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(color: border),
+                    ),
+                    child: Column(
+                      children: [
+                        Text(
+                          isLogin ? 'WELCOME BACK' : 'CREATE ACCOUNT',
+                          style: const TextStyle(
+                            color: gold,
+                            fontSize: 21,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.5,
+                          ),
+                        ),
+
+                        const SizedBox(height: 25),
+
+                        authField(
+                          controller: emailController,
+                          hint: 'Email Address',
+                          icon: Icons.email_outlined,
+                        ),
+
+                        const SizedBox(height: 15),
+
+                        authField(
+                          controller: passwordController,
+                          hint: 'Password',
+                          icon: Icons.lock_outline,
+                          obscure: obscurePassword,
+                          suffix: IconButton(
+                            onPressed: () {
+                              setState(() {
+                                obscurePassword = !obscurePassword;
+                              });
+                            },
+                            icon: Icon(
+                              obscurePassword
+                                  ? Icons.visibility
+                                  : Icons.visibility_off,
+                              color: gold,
+                            ),
+                          ),
+                        ),
+
+                        if (!isLogin) ...[
+                          const SizedBox(height: 15),
+                          authField(
+                            controller: confirmController,
+                            hint: 'Confirm Password',
+                            icon: Icons.lock_reset,
+                            obscure: true,
+                          ),
+                        ],
+
+                        const SizedBox(height: 25),
+
+                        SizedBox(
+                          width: double.infinity,
+                          height: 52,
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: gold,
+                              foregroundColor: dark,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            onPressed: loading ? null : submit,
+                            child: loading
+                                ? const CircularProgressIndicator(
+                                    color: dark,
+                                  )
+                                : Text(
+                                    isLogin ? 'LOGIN' : 'CREATE ACCOUNT',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 16,
+                                    ),
+                                  ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 18),
+
+                        TextButton(
+                          onPressed: loading
+                              ? null
+                              : () {
+                                  setState(() {
+                                    isLogin = !isLogin;
+                                  });
+                                },
+                          child: Text(
+                            isLogin
+                                ? 'Create a new account'
+                                : 'Already have an account? Login',
+                            style: const TextStyle(
+                              color: gold,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 25),
+
+                  const Text(
+                    'SECURE COMMUNICATION',
+                    style: TextStyle(
+                      color: muted,
+                      fontSize: 10,
+                      letterSpacing: 2,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Widget authField({
+  required TextEditingController controller,
+  required String hint,
+  required IconData icon,
+  bool obscure = false,
+  Widget? suffix,
+}) {
+  return TextField(
+    controller: controller,
+    obscureText: obscure,
+    keyboardType: hint == 'Email Address'
+        ? TextInputType.emailAddress
+        : TextInputType.text,
+    style: const TextStyle(color: white),
+    decoration: InputDecoration(
+      prefixIcon: Icon(icon, color: gold),
+      suffixIcon: suffix,
+      hintText: hint,
+      hintStyle: const TextStyle(color: muted),
+      filled: true,
+      fillColor: dark,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(13),
+        borderSide: BorderSide.none,
+      ),
+    ),
+  );
 }
 
 // CAMOUFLAGE BACKGROUND
@@ -64,9 +415,7 @@ class CamoBackground extends StatelessWidget {
             painter: CamoPainter(),
           ),
         ),
-        Positioned.fill(
-          child: child,
-        ),
+        Positioned.fill(child: child),
       ],
     );
   }
@@ -88,7 +437,6 @@ class CamoPainter extends CustomPainter {
     for (int i = 0; i < 140; i++) {
       final x = random.nextDouble() * size.width;
       final y = random.nextDouble() * size.height;
-
       final w = 25 + random.nextDouble() * 85;
       final h = 20 + random.nextDouble() * 60;
 
@@ -98,18 +446,8 @@ class CamoPainter extends CustomPainter {
 
       final path = Path()
         ..moveTo(x, y)
-        ..quadraticBezierTo(
-          x + w,
-          y - h,
-          x + w,
-          y + h,
-        )
-        ..quadraticBezierTo(
-          x,
-          y + h * 2,
-          x - w,
-          y + h,
-        )
+        ..quadraticBezierTo(x + w, y - h, x + w, y + h)
+        ..quadraticBezierTo(x, y + h * 2, x - w, y + h)
         ..close();
 
       canvas.drawPath(path, paint);
@@ -148,12 +486,9 @@ class _HomePageState extends State<HomePage> {
 
   void openPage(Widget page) {
     Navigator.pop(context);
-
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => page,
-      ),
+      MaterialPageRoute(builder: (_) => page),
     );
   }
 
@@ -170,11 +505,7 @@ class _HomePageState extends State<HomePage> {
                 color: gold,
                 borderRadius: BorderRadius.circular(11),
               ),
-              child: const Icon(
-                Icons.shield,
-                color: dark,
-                size: 25,
-              ),
+              child: const Icon(Icons.shield, color: dark, size: 25),
             ),
             const SizedBox(width: 12),
             Column(
@@ -202,11 +533,7 @@ class _HomePageState extends State<HomePage> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(
-              Icons.search,
-              color: gold,
-              size: 27,
-            ),
+            icon: const Icon(Icons.search, color: gold, size: 27),
             onPressed: () {
               showSearch(
                 context: context,
@@ -230,8 +557,6 @@ class _HomePageState extends State<HomePage> {
                     Color(0xFF343A40),
                     Color(0xFF111419),
                   ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
                 ),
               ),
               padding: const EdgeInsets.all(20),
@@ -239,11 +564,7 @@ class _HomePageState extends State<HomePage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  Icon(
-                    Icons.shield,
-                    size: 55,
-                    color: gold,
-                  ),
+                  Icon(Icons.shield, size: 55, color: gold),
                   SizedBox(height: 12),
                   Text(
                     'SWAT',
@@ -269,33 +590,39 @@ class _HomePageState extends State<HomePage> {
             drawerItem(
               Icons.groups,
               'Communities',
-              () => openPage(
-                const SimplePage(title: 'Communities'),
-              ),
+              () => openPage(const SimplePage(title: 'Communities')),
             ),
 
             drawerItem(
               Icons.smart_toy,
               'SWAT AI',
-              () => openPage(
-                const SimplePage(title: 'SWAT AI'),
-              ),
+              () => openPage(const SimplePage(title: 'SWAT AI')),
             ),
 
             drawerItem(
               Icons.settings,
               'Settings',
-              () => openPage(
-                const SettingsPage(),
-              ),
+              () => openPage(const SettingsPage()),
             ),
 
             drawerItem(
               Icons.info_outline,
               'About SWAT',
-              () => openPage(
-                const SimplePage(title: 'About SWAT'),
+              () => openPage(const SimplePage(title: 'About SWAT')),
+            ),
+
+            const Divider(color: border),
+
+            ListTile(
+              leading: const Icon(Icons.logout, color: gold),
+              title: const Text(
+                'Logout',
+                style: TextStyle(color: white),
               ),
+              onTap: () async {
+                Navigator.pop(context);
+                await FirebaseAuth.instance.signOut();
+              },
             ),
           ],
         ),
@@ -311,20 +638,15 @@ class _HomePageState extends State<HomePage> {
       floatingActionButton: FloatingActionButton(
         backgroundColor: gold,
         foregroundColor: dark,
-        elevation: 8,
         onPressed: () {
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (_) =>
-                  const SimplePage(title: 'SWAT AI'),
+              builder: (_) => const SimplePage(title: 'SWAT AI'),
             ),
           );
         },
-        child: const Icon(
-          Icons.smart_toy,
-          size: 28,
-        ),
+        child: const Icon(Icons.smart_toy, size: 28),
       ),
 
       bottomNavigationBar: NavigationBar(
@@ -338,47 +660,23 @@ class _HomePageState extends State<HomePage> {
         },
         destinations: const [
           NavigationDestination(
-            icon: Icon(
-              Icons.chat_bubble_outline,
-              color: muted,
-            ),
-            selectedIcon: Icon(
-              Icons.chat,
-              color: gold,
-            ),
+            icon: Icon(Icons.chat_bubble_outline, color: muted),
+            selectedIcon: Icon(Icons.chat, color: gold),
             label: 'Chats',
           ),
           NavigationDestination(
-            icon: Icon(
-              Icons.public,
-              color: muted,
-            ),
-            selectedIcon: Icon(
-              Icons.public,
-              color: gold,
-            ),
+            icon: Icon(Icons.public, color: muted),
+            selectedIcon: Icon(Icons.public, color: gold),
             label: 'News',
           ),
           NavigationDestination(
-            icon: Icon(
-              Icons.circle_outlined,
-              color: muted,
-            ),
-            selectedIcon: Icon(
-              Icons.circle,
-              color: gold,
-            ),
+            icon: Icon(Icons.circle_outlined, color: muted),
+            selectedIcon: Icon(Icons.circle, color: gold),
             label: 'Updates',
           ),
           NavigationDestination(
-            icon: Icon(
-              Icons.call_outlined,
-              color: muted,
-            ),
-            selectedIcon: Icon(
-              Icons.call,
-              color: gold,
-            ),
+            icon: Icon(Icons.call_outlined, color: muted),
+            selectedIcon: Icon(Icons.call, color: gold),
             label: 'Calls',
           ),
         ],
@@ -395,11 +693,7 @@ Widget drawerItem(
   VoidCallback action,
 ) {
   return ListTile(
-    leading: Icon(
-      icon,
-      color: gold,
-      size: 24,
-    ),
+    leading: Icon(icon, color: gold, size: 24),
     title: Text(
       title,
       style: const TextStyle(
@@ -453,9 +747,7 @@ class ChatsPage extends StatelessWidget {
             letterSpacing: 2,
           ),
         ),
-
         const SizedBox(height: 6),
-
         const Text(
           'Stay Connected.',
           style: TextStyle(
@@ -464,9 +756,7 @@ class ChatsPage extends StatelessWidget {
             fontWeight: FontWeight.w900,
           ),
         ),
-
         const SizedBox(height: 18),
-
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
@@ -477,17 +767,11 @@ class ChatsPage extends StatelessWidget {
                 Color(0xFF171B20),
               ],
             ),
-            border: Border.all(
-              color: gold.withOpacity(0.4),
-            ),
+            border: Border.all(color: gold.withOpacity(0.4)),
           ),
           child: const Row(
             children: [
-              Icon(
-                Icons.shield,
-                color: gold,
-                size: 40,
-              ),
+              Icon(Icons.shield, color: gold, size: 40),
               SizedBox(width: 15),
               Expanded(
                 child: Column(
@@ -504,10 +788,7 @@ class ChatsPage extends StatelessWidget {
                     SizedBox(height: 5),
                     Text(
                       'Your communication network',
-                      style: TextStyle(
-                        color: white,
-                        fontSize: 12,
-                      ),
+                      style: TextStyle(color: white, fontSize: 12),
                     ),
                   ],
                 ),
@@ -515,9 +796,7 @@ class ChatsPage extends StatelessWidget {
             ],
           ),
         ),
-
         const SizedBox(height: 22),
-
         const Text(
           'YOUR CONNECTIONS',
           style: TextStyle(
@@ -526,29 +805,21 @@ class ChatsPage extends StatelessWidget {
             letterSpacing: 1.5,
           ),
         ),
-
         const SizedBox(height: 12),
-
         for (int i = 0; i < names.length; i++)
           Container(
             margin: const EdgeInsets.only(bottom: 12),
             decoration: BoxDecoration(
               color: cardColor,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: border,
-              ),
+              border: Border.all(color: border),
             ),
             child: ListTile(
               contentPadding: const EdgeInsets.all(10),
               leading: CircleAvatar(
                 radius: 25,
                 backgroundColor: gold,
-                child: Icon(
-                  icons[i],
-                  color: dark,
-                  size: 25,
-                ),
+                child: Icon(icons[i], color: dark, size: 25),
               ),
               title: Text(
                 names[i],
@@ -559,10 +830,7 @@ class ChatsPage extends StatelessWidget {
               ),
               subtitle: Text(
                 descriptions[i],
-                style: const TextStyle(
-                  color: muted,
-                  fontSize: 11,
-                ),
+                style: const TextStyle(color: muted, fontSize: 11),
               ),
               trailing: const Icon(
                 Icons.arrow_forward_ios,
@@ -573,9 +841,7 @@ class ChatsPage extends StatelessWidget {
                 Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (_) => ChatScreen(
-                      name: names[i],
-                    ),
+                    builder: (_) => ChatScreen(name: names[i]),
                   ),
                 );
               },
@@ -602,7 +868,6 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final controller = TextEditingController();
-
   final messages = <String>[];
 
   void sendMessage() {
@@ -623,9 +888,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.name),
-      ),
+      appBar: AppBar(title: Text(widget.name)),
       body: CamoBackground(
         child: Column(
           children: [
@@ -655,7 +918,6 @@ class _ChatScreenState extends State<ChatScreen> {
                 },
               ),
             ),
-
             Container(
               padding: const EdgeInsets.all(12),
               color: panel,
@@ -664,14 +926,10 @@ class _ChatScreenState extends State<ChatScreen> {
                   Expanded(
                     child: TextField(
                       controller: controller,
-                      style: const TextStyle(
-                        color: white,
-                      ),
+                      style: const TextStyle(color: white),
                       decoration: InputDecoration(
                         hintText: 'Write a message...',
-                        hintStyle: const TextStyle(
-                          color: muted,
-                        ),
+                        hintStyle: const TextStyle(color: muted),
                         filled: true,
                         fillColor: dark,
                         border: OutlineInputBorder(
@@ -681,18 +939,13 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                     ),
                   ),
-
                   const SizedBox(width: 8),
-
                   IconButton(
                     onPressed: sendMessage,
                     style: IconButton.styleFrom(
                       backgroundColor: gold,
                     ),
-                    icon: const Icon(
-                      Icons.send,
-                      color: dark,
-                    ),
+                    icon: const Icon(Icons.send, color: dark),
                   ),
                 ],
               ),
@@ -737,9 +990,7 @@ class NewsPage extends StatelessWidget {
             letterSpacing: 2,
           ),
         ),
-
         const SizedBox(height: 8),
-
         const Text(
           'World at a Glance',
           style: TextStyle(
@@ -748,18 +999,14 @@ class NewsPage extends StatelessWidget {
             fontWeight: FontWeight.w900,
           ),
         ),
-
         const SizedBox(height: 18),
-
         for (int i = 0; i < sources.length; i++)
           Container(
             margin: const EdgeInsets.only(bottom: 12),
             decoration: BoxDecoration(
               color: cardColor,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: border,
-              ),
+              border: Border.all(color: border),
             ),
             child: ListTile(
               contentPadding: const EdgeInsets.all(14),
@@ -770,11 +1017,7 @@ class NewsPage extends StatelessWidget {
                   color: gold,
                   borderRadius: BorderRadius.circular(13),
                 ),
-                child: Icon(
-                  icons[i],
-                  color: dark,
-                  size: 27,
-                ),
+                child: Icon(icons[i], color: dark, size: 27),
               ),
               title: Text(
                 sources[i],
@@ -785,10 +1028,7 @@ class NewsPage extends StatelessWidget {
               ),
               subtitle: const Text(
                 'International News Source',
-                style: TextStyle(
-                  color: muted,
-                  fontSize: 11,
-                ),
+                style: TextStyle(color: muted, fontSize: 11),
               ),
               trailing: const Icon(
                 Icons.arrow_forward_ios,
@@ -798,9 +1038,7 @@ class NewsPage extends StatelessWidget {
               onTap: () {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text(
-                      '$sources[i] feed integration is next',
-                    ),
+                    content: Text('${sources[i]} feed integration is next'),
                   ),
                 );
               },
@@ -828,10 +1066,7 @@ class UpdatesPage extends StatelessWidget {
             decoration: BoxDecoration(
               color: panel,
               borderRadius: BorderRadius.circular(28),
-              border: Border.all(
-                color: gold,
-                width: 2,
-              ),
+              border: Border.all(color: gold, width: 2),
             ),
             child: const Icon(
               Icons.camera_alt,
@@ -839,9 +1074,7 @@ class UpdatesPage extends StatelessWidget {
               size: 55,
             ),
           ),
-
           const SizedBox(height: 20),
-
           const Text(
             'SWAT UPDATES',
             style: TextStyle(
@@ -851,18 +1084,12 @@ class UpdatesPage extends StatelessWidget {
               letterSpacing: 2,
             ),
           ),
-
           const SizedBox(height: 8),
-
           const Text(
             'Share your moments',
-            style: TextStyle(
-              color: muted,
-            ),
+            style: TextStyle(color: muted),
           ),
-
           const SizedBox(height: 25),
-
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
               backgroundColor: gold,
@@ -875,9 +1102,7 @@ class UpdatesPage extends StatelessWidget {
             onPressed: () {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
-                  content: Text(
-                    'Status feature is coming next',
-                  ),
+                  content: Text('Status feature is coming next'),
                 ),
               );
             },
@@ -907,10 +1132,7 @@ class CallsPage extends StatelessWidget {
             decoration: BoxDecoration(
               color: panel,
               borderRadius: BorderRadius.circular(30),
-              border: Border.all(
-                color: gold,
-                width: 2,
-              ),
+              border: Border.all(color: gold, width: 2),
             ),
             child: const Icon(
               Icons.phone_in_talk,
@@ -918,9 +1140,7 @@ class CallsPage extends StatelessWidget {
               size: 60,
             ),
           ),
-
           const SizedBox(height: 20),
-
           const Text(
             'SWAT CALL CENTER',
             style: TextStyle(
@@ -929,18 +1149,12 @@ class CallsPage extends StatelessWidget {
               fontWeight: FontWeight.w900,
             ),
           ),
-
           const SizedBox(height: 8),
-
           const Text(
             'Audio and video communication',
-            style: TextStyle(
-              color: muted,
-            ),
+            style: TextStyle(color: muted),
           ),
-
           const SizedBox(height: 25),
-
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
               backgroundColor: gold,
@@ -953,9 +1167,7 @@ class CallsPage extends StatelessWidget {
             onPressed: () {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
-                  content: Text(
-                    'Calling service will be connected next',
-                  ),
+                  content: Text('Calling service will be connected next'),
                 ),
               );
             },
@@ -984,17 +1196,12 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Settings'),
-      ),
+      appBar: AppBar(title: const Text('Settings')),
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: [
           SwitchListTile(
-            secondary: const Icon(
-              Icons.notifications,
-              color: gold,
-            ),
+            secondary: const Icon(Icons.notifications, color: gold),
             title: const Text('Notifications'),
             value: notifications,
             activeThumbColor: gold,
@@ -1004,12 +1211,8 @@ class _SettingsPageState extends State<SettingsPage> {
               });
             },
           ),
-
           SwitchListTile(
-            secondary: const Icon(
-              Icons.dark_mode,
-              color: gold,
-            ),
+            secondary: const Icon(Icons.dark_mode, color: gold),
             title: const Text('Dark Mode'),
             value: darkMode,
             activeThumbColor: gold,
@@ -1019,16 +1222,10 @@ class _SettingsPageState extends State<SettingsPage> {
               });
             },
           ),
-
           const ListTile(
-            leading: Icon(
-              Icons.language,
-              color: gold,
-            ),
+            leading: Icon(Icons.language, color: gold),
             title: Text('Language'),
-            subtitle: Text(
-              'Urdu • Pashto • English',
-            ),
+            subtitle: Text('Urdu • Pashto • English'),
           ),
         ],
       ),
@@ -1049,22 +1246,14 @@ class SimplePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text(title),
-      ),
+      appBar: AppBar(title: Text(title)),
       body: CamoBackground(
         child: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(
-                Icons.shield,
-                size: 85,
-                color: gold,
-              ),
-
+              const Icon(Icons.shield, size: 85, color: gold),
               const SizedBox(height: 20),
-
               Text(
                 title.toUpperCase(),
                 style: const TextStyle(
@@ -1074,15 +1263,10 @@ class SimplePage extends StatelessWidget {
                   letterSpacing: 2,
                 ),
               ),
-
               const SizedBox(height: 12),
-
               const Text(
                 'SWAT COMMUNICATION NETWORK',
-                style: TextStyle(
-                  color: white,
-                  letterSpacing: 1,
-                ),
+                style: TextStyle(color: white, letterSpacing: 1),
               ),
             ],
           ),
@@ -1123,9 +1307,7 @@ class SwatSearch extends SearchDelegate<String> {
   @override
   Widget buildResults(BuildContext context) {
     return Center(
-      child: Text(
-        'Search results: $query',
-      ),
+      child: Text('Search results: $query'),
     );
   }
 
@@ -1134,9 +1316,7 @@ class SwatSearch extends SearchDelegate<String> {
     return const Center(
       child: Text(
         'Search people, chats and news',
-        style: TextStyle(
-          color: muted,
-        ),
+        style: TextStyle(color: muted),
       ),
     );
   }
