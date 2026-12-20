@@ -29,24 +29,7 @@ class SwatApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'SWAT',
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: dark,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: gold,
-          brightness: Brightness.dark,
-        ),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: dark,
-          foregroundColor: white,
-          elevation: 0,
-        ),
-        cardTheme: const CardThemeData(
-          color: cardColor,
-          elevation: 0,
-        ),
-        useMaterial3: true,
-      ),
+      theme: swatTheme,
       home: const AuthGate(),
     );
   }
