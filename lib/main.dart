@@ -1,9 +1,9 @@
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'core/app_theme.dart';
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
@@ -47,6 +47,10 @@ class AuthGate extends StatelessWidget {
           return const LoadingPage();
         }
 
+        if (snapshot.hasError) {
+          return ErrorPage(message: snapshot.error.toString());
+        }
+
         if (snapshot.data == null) {
           return const AuthPage();
         }
@@ -71,8 +75,43 @@ class LoadingPage extends StatelessWidget {
   }
 }
 
-class ProfileGate extends StatelessWidget {
+class ProfileGate extends StatefulWidget {
   const ProfileGate({super.key});
+
+  @override
+  State<ProfileGate> createState() => _ProfileGateState();
+}
+
+class _ProfileGateState extends State<ProfileGate> {
+  String? migrationKey;
+  Future<void>? migrationFuture;
+
+  Future<void> ensurePublicProfile(
+    String uid,
+    String username,
+  ) async {
+    final ref = db.collection('publicProfiles').doc(uid);
+    final doc = await ref.get();
+
+    if (!doc.exists) {
+      await ref.set({
+        'uid': uid,
+        'username': username,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    }
+  }
+
+  Future<void> getMigration(String uid, String username) {
+    final key = '${uid}_$username';
+
+    if (migrationKey != key) {
+      migrationKey = key;
+      migrationFuture = ensurePublicProfile(uid, username);
+    }
+
+    return migrationFuture!;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -99,12 +138,28 @@ class ProfileGate extends StatelessWidget {
           return const UsernameSetupPage();
         }
 
-        return HomePage(username: username);
+        return FutureBuilder<void>(
+          future: getMigration(uid, username),
+          builder: (context, profileSnapshot) {
+            if (profileSnapshot.connectionState ==
+                ConnectionState.waiting) {
+              return const LoadingPage();
+            }
+
+            if (profileSnapshot.hasError) {
+              return ErrorPage(
+                message: 'پروفائل محفوظ نہیں ہوسکا: '
+                    '${profileSnapshot.error}',
+              );
+            }
+
+            return HomePage(username: username);
+          },
+        );
       },
     );
   }
 }
-
 class ErrorPage extends StatelessWidget {
   final String message;
 
@@ -221,6 +276,13 @@ class _AuthPageState extends State<AuthPage> {
   }
 
   @override
+  void dispose() {
+    emailController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: CamoBackground(
@@ -299,6 +361,7 @@ class _AuthPageState extends State<AuthPage> {
     );
   }
 }
+
 class UsernameSetupPage extends StatefulWidget {
   const UsernameSetupPage({super.key});
 
@@ -314,8 +377,8 @@ class _UsernameSetupPageState extends State<UsernameSetupPage> {
   Future<void> saveUsername() async {
     final username = usernameController.text.trim().toLowerCase();
 
-    if (username.length < 3) {
-      setState(() => error = 'یوزرنیم کم از کم 3 حروف کا ہونا چاہیے۔');
+    if (username.length < 3 || username.length > 20) {
+      setState(() => error = 'یوزرنیم 3 سے 20 حروف کا ہونا چاہیے۔');
       return;
     }
 
@@ -330,9 +393,12 @@ class _UsernameSetupPageState extends State<UsernameSetupPage> {
     });
 
     try {
-      final uid = auth.currentUser!.uid;
+      final user = auth.currentUser!;
+      final uid = user.uid;
+
       final usernameRef = db.collection('usernames').doc(username);
       final userRef = db.collection('users').doc(uid);
+      final publicRef = db.collection('publicProfiles').doc(uid);
 
       await db.runTransaction((transaction) async {
         final usernameDoc = await transaction.get(usernameRef);
@@ -350,19 +416,33 @@ class _UsernameSetupPageState extends State<UsernameSetupPage> {
         transaction.set(userRef, {
           'uid': uid,
           'username': username,
-          'email': auth.currentUser!.email,
+          'email': user.email,
+          'createdAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+
+        transaction.set(publicRef, {
+          'uid': uid,
+          'username': username,
           'createdAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
       });
     } catch (e) {
-      setState(() {
-        error = e.toString().replaceAll('Exception: ', '');
-      });
+      if (mounted) {
+        setState(() {
+          error = e.toString().replaceAll('Exception: ', '');
+        });
+      }
     }
 
     if (mounted) {
       setState(() => loading = false);
     }
+  }
+
+  @override
+  void dispose() {
+    usernameController.dispose();
+    super.dispose();
   }
 
   @override
@@ -449,13 +529,14 @@ class CamoPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
+
 class HomePage extends StatefulWidget {
   final String username;
 
-const HomePage({
-  super.key,
-  this.username = '',
-});
+  const HomePage({
+    super.key,
+    this.username = '',
+  });
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -499,17 +580,20 @@ class _HomePageState extends State<HomePage> {
         backgroundColor: panel,
         child: ListView(
           children: [
-            const DrawerHeader(
+            DrawerHeader(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.shield, color: gold, size: 48),
-                  SizedBox(height: 12),
-                  Text(
+                  const Icon(Icons.shield, color: gold, size: 48),
+                  const SizedBox(height: 12),
+                  const Text(
                     'SWAT',
-                    style: TextStyle(fontSize: 25, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                      fontSize: 25,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
-                  Text('Secure Communication'),
+                  Text('@${widget.username}'),
                 ],
               ),
             ),
@@ -567,7 +651,7 @@ class _HomePageState extends State<HomePage> {
 
 Widget drawerItem(IconData icon, String title, VoidCallback onTap) {
   return ListTile(
-    leading: Icon(icon, color: gold),
+    leading: const Icon(Icons.circle, color: gold),
     title: Text(title),
     onTap: onTap,
   );
@@ -617,8 +701,12 @@ class ChatsPage extends StatelessWidget {
               orElse: () => '',
             );
 
+            if (otherUid.isEmpty) {
+              return const SizedBox.shrink();
+            }
+
             return FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-              future: db.collection('users').doc(otherUid).get(),
+              future: db.collection('publicProfiles').doc(otherUid).get(),
               builder: (context, userSnapshot) {
                 final user = userSnapshot.data?.data();
                 final username = user?['username'] ?? 'User';
@@ -637,7 +725,7 @@ class ChatsPage extends StatelessWidget {
                         builder: (_) => ChatScreen(
                           chatId: chats[index].id,
                           otherUid: otherUid,
-                          otherUsername: username,
+                          otherUsername: username.toString(),
                         ),
                       ),
                     );
@@ -661,6 +749,7 @@ Future<String> createOrGetChat(String otherUid) async {
   final uid = auth.currentUser!.uid;
   final chatId = makeChatId(uid, otherUid);
   final ref = db.collection('chats').doc(chatId);
+
   final doc = await ref.get();
 
   if (!doc.exists) {
@@ -674,6 +763,7 @@ Future<String> createOrGetChat(String otherUid) async {
 
   return chatId;
 }
+
 class ChatScreen extends StatefulWidget {
   final String chatId;
   final String otherUid;
@@ -728,6 +818,12 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   @override
+  void dispose() {
+    messageController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final uid = auth.currentUser!.uid;
 
@@ -773,7 +869,10 @@ class _ChatScreenState extends State<ChatScreen> {
                           color: mine ? const Color(0xFF465B35) : panel,
                           borderRadius: BorderRadius.circular(14),
                         ),
-                        child: Text(data['text'] ?? ''),
+                        child: Text(
+                          data['text'] ?? '',
+                          style: const TextStyle(color: white),
+                        ),
                       ),
                     );
                   },
@@ -837,23 +936,34 @@ class _SwatSearchState extends State<SwatSearch> {
 
       if (result.exists) {
         final data = result.data()!;
-        final uid = data['uid'];
+        final uid = data['uid'] as String?;
 
-        if (uid != auth.currentUser!.uid) {
-          final userDoc = await db.collection('users').doc(uid).get();
+        if (uid != null && uid != auth.currentUser!.uid) {
+          final userDoc =
+              await db.collection('publicProfiles').doc(uid).get();
 
           if (userDoc.exists) {
             results.add(userDoc.data()!);
+          } else {
+            error = 'اس صارف کا عوامی پروفائل دستیاب نہیں۔';
           }
+        } else if (uid == auth.currentUser!.uid) {
+          error = 'یہ آپ کا اپنا یوزرنیم ہے۔';
         }
       } else {
         error = 'یہ یوزرنیم نہیں ملا۔';
       }
     } catch (e) {
-      error = 'تلاش میں مسئلہ پیش آیا۔';
+      error = 'تلاش میں مسئلہ پیش آیا: $e';
     }
 
     if (mounted) setState(() => loading = false);
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
   }
 
   @override
@@ -870,7 +980,7 @@ class _SwatSearchState extends State<SwatSearch> {
                 hintText: 'یوزرنیم لکھیں',
                 suffixIcon: IconButton(
                   icon: const Icon(Icons.search),
-                  onPressed: searchUsers,
+                  onPressed: loading ? null : searchUsers,
                 ),
               ),
               onSubmitted: (_) => searchUsers(),
@@ -884,7 +994,7 @@ class _SwatSearchState extends State<SwatSearch> {
                 itemBuilder: (context, index) {
                   final user = results[index];
                   final username = user['username'] ?? 'User';
-                  final otherUid = user['uid'];
+                  final otherUid = user['uid'] as String;
 
                   return ListTile(
                     leading: const CircleAvatar(
@@ -893,20 +1003,30 @@ class _SwatSearchState extends State<SwatSearch> {
                     title: Text(username),
                     trailing: const Icon(Icons.chat),
                     onTap: () async {
-                      final chatId = await createOrGetChat(otherUid);
+                      try {
+                        final chatId = await createOrGetChat(otherUid);
 
-                      if (!context.mounted) return;
+                        if (!context.mounted) return;
 
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => ChatScreen(
-                            chatId: chatId,
-                            otherUid: otherUid,
-                            otherUsername: username,
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => ChatScreen(
+                              chatId: chatId,
+                              otherUid: otherUid,
+                              otherUsername: username.toString(),
+                            ),
                           ),
-                        ),
-                      );
+                        );
+                      } catch (e) {
+                        if (!context.mounted) return;
+
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('چیٹ شروع نہیں ہوسکی: $e'),
+                          ),
+                        );
+                      }
                     },
                   );
                 },
